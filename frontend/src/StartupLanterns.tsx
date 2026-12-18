@@ -47,7 +47,7 @@ export default function StartupLanterns({phase, error, retry}: {
           </>;
           const position = [s.lantern, {left:x,top}];
           return play && !error ? <Pressable key={x} testID={`startup-lantern-${index}`} accessibilityRole="button"
-            accessibilityLabel={`Lantern ${index+1}`} accessibilityState={{selected:!!glowing}}
+            accessibilityLabel={`${glowing ? "Dim" : "Light"} lantern ${index+1}`}
             onFocus={() => setFocused(index)} onBlur={() => setFocused(null)}
             onPress={() => setLit(previous => ({...previous,[index]:!previous[index]}))}
             style={[...position, focused === index && s.focus]}>

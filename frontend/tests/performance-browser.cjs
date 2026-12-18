@@ -101,12 +101,12 @@ const report={schema_version:1,checked_out_commit:execFileSync("git",["rev-parse
   assert.equal(apiRequests.filter(r=>!["/api/auth/refresh","/api/auth/me"].includes(r.path)).length,0,"Cached profile must not dispatch private requests");
   const lantern=p.page.getByTestId("startup-lantern-0");
   await lantern.click();
-  assert.equal(await lantern.getAttribute("aria-selected"),"true");
+  assert.equal(await lantern.getAttribute("aria-label"),"Dim lantern 1");
   await p.page.screenshot({path:path.join(out,"startup-lanterns-390.png")});
   const firstInbox=p.page.waitForRequest(r=>new URL(r.url()).pathname==="/api/chats");
   gate=null;release();await firstInbox;
   assert.equal(await p.page.getByTestId("profile-button").count(),0,"Session proof must not reveal an empty interim inbox");
-  assert.equal(await lantern.getAttribute("aria-selected"),"true","The same Lanterns interaction survives the auth-to-inbox handoff");
+  assert.equal(await lantern.getAttribute("aria-label"),"Dim lantern 1","The same Lanterns interaction survives the auth-to-inbox handoff");
   inboxFail=true;inboxGate=null;releaseInbox();
   const startupRetry=p.page.getByTestId("startup-retry");
   await startupRetry.waitFor();
