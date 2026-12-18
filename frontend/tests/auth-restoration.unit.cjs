@@ -12,7 +12,7 @@ const compile = (file, jsx = false) => ts.transpileModule(fs.readFileSync(file, 
 }}).outputText;
 function cacheModule() {const exports = {}; vm.runInNewContext(compile("src/cachedProfile.ts"), {exports, Date}); return exports;}
 
-function authHarness({cached = alice, serverUser = alice} = {}) {
+function authHarness({cached = alice, serverUser = alice, storageBlocked = false} = {}) {
   const storage = new Map(cached === null ? [] : [["kuku_profile", JSON.stringify(cached)]]);
   storage.set("connect_token", "legacy");
   const token = deferred(), calls = [], paints = [], expired = new Set();
@@ -69,9 +69,9 @@ function authHarness({cached = alice, serverUser = alice} = {}) {
     react: {default: react, ...react}, "react-native": {Platform: {OS: "web"}, View: "View", Text: "Text", Pressable: "Pressable", ActivityIndicator: "ActivityIndicator"},
     "react-native-safe-area-context": {SafeAreaView: "SafeAreaView"},
     "@react-native-async-storage/async-storage": {default: {
-      getItem: async key => storage.get(key) || null,
-      setItem: async (key, value) => {storage.set(key, value);},
-      removeItem: async key => {storage.delete(key);},
+      getItem: async key => {if (storageBlocked) throw Error("Storage unavailable");return storage.get(key) || null;},
+      setItem: async (key, value) => {if (storageBlocked) throw Error("Storage unavailable");storage.set(key, value);},
+      removeItem: async key => {if (storageBlocked) throw Error("Storage unavailable");storage.delete(key);},
     }},
     "./api": session, "./outbox": {clearOutbox: async uid => calls.push(["OUTBOX", uid])},
     "./browserPush": {setBrowserPushAccount: async uid => calls.push(["PUSH", uid])},
@@ -148,8 +148,8 @@ test("same-account server restore replaces cached metadata and ends restoration"
   assert.equal(h.storage.has("connect_token"), false); h.unmount();
 });
 
-test("invalid and disabled sessions clear cached identity and never become authenticated", async () => {
-  for (const status of [401, 403]) {
+test("expired or revoked sessions clear cached identity and never become authenticated", async () => {
+  for (const status of [401]) {
     const h = authHarness(); await settle(); h.token.reject(new h.ApiError("Session unavailable", status)); await settle();
     assert.equal(h.value.user, null); assert.equal(h.value.restoring, false); assert.equal(h.storage.has("kuku_profile"), false);
     assert.equal(h.actualUser, null); h.unmount();
@@ -175,11 +175,36 @@ test("a real failed restore offers retry and returns quietly to a server-proven 
   assert.equal(findTestId(h.tree, "session-restore-notice"), undefined); h.unmount();
 });
 
-test("fresh web visits and malformed saved profiles reach sign-in without waking the API", async () => {
+test("visitors without a valid session see sign-in after one check and no private read", async () => {
   for (const cached of [null, {...alice, email_verified: "yes"}]) {
     const h = authHarness({cached}); await settle();
-    assert.equal(h.value.user, null); assert.equal(h.value.restoring, false); assert.equal(h.tokenCalls, 0);
+    assert.equal(h.value.user, undefined); assert.equal(h.tokenCalls, 1);
+    h.token.resolve(null); await settle();
+    assert.equal(h.value.user, null); assert.equal(h.value.restoring, false);
     assert.equal(h.calls.some(call => call[0].startsWith("GET")), false); assert.equal(h.storage.has("kuku_profile"), false); h.unmount();
+  }
+});
+
+test("a valid cookie restores sign-in when the cached profile is absent, malformed or unavailable", async () => {
+  for (const scenario of [{cached:null},{cached:{...alice,email_verified:"yes"}},{cached:null,storageBlocked:true}]) {
+    const h = authHarness(scenario); await settle();
+    assert.equal(h.value.user, undefined);
+    h.token.resolve("alice-access"); await settle();
+    assert.equal(h.value.user.id, "alice"); assert.equal(h.value.restoring, false);
+    assert.ok(h.paints.every(p => p.actualUser === "alice"));
+    assert.equal(h.tokenCalls, 1); h.unmount();
+  }
+});
+
+test("a temporary access denial or malformed profile keeps the saved sign-in available for retry", async () => {
+  for (const status of [403, 502]) {
+    const h = authHarness(); await settle();
+    if (status === 403) h.token.reject(new h.ApiError("Access unavailable", 403));
+    else {h.api.getAs = async () => ({}); h.token.resolve("alice-access");}
+    await settle();
+    assert.equal(h.value.user.id, "alice"); assert.equal(h.value.restoring, true);
+    assert.equal(h.calls.some(call => call[0] === "TOKEN"), false);
+    assert.ok(h.value.connectionNotice); h.unmount();
   }
 });
 

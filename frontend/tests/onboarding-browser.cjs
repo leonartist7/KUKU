@@ -57,7 +57,7 @@ const server=http.createServer((req,res)=>{
       return respond(200,[]);
     });
     await page.goto(origin+(width===320?"/":"/login"));await page.getByTestId("auth-switch").waitFor();
-    assert.equal(refreshCalls,0,"A fresh browser must reach sign-in without an API session request");
+    assert.equal(refreshCalls,1,"A fresh browser checks for its session exactly once before sign-in");
     assert.equal(await page.locator("html").evaluate(e=>e.scrollWidth),width,"No horizontal overflow at "+width);
     await page.screenshot({path:path.join(shots,"login-"+width+".png"),fullPage:true});
     await page.route("https://voice-downloads.example.test/memo.webm",route=>route.fulfill({status:200,contentType:"audio/webm",headers:{"cache-control":"no-store","access-control-allow-origin":origin},body:voiceBytes}));

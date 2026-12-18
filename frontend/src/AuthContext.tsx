@@ -44,7 +44,8 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       if (next) await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(next));
       else await AsyncStorage.removeItem(PROFILE_KEY);
     });
-    await profileWrites.current;
+    // The profile is only a display cache. Storage failure cannot revoke proof.
+    await profileWrites.current.catch(() => {});
     if (intent.current !== expectedIntent) return;
     currentUser.current = next; setUser(next);
   }, []);
@@ -64,7 +65,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     setError(null);
     try {
       const existing = currentUser.current;
-      const raw = existing ? null : await AsyncStorage.getItem(PROFILE_KEY);
+      const raw = existing ? null : await AsyncStorage.getItem(PROFILE_KEY).catch(() => null);
       if (intent.current !== refreshIntent) return;
       const saved = existing || readCachedProfile(raw);
       const expectedUser = saved?.id;
@@ -76,20 +77,19 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
           currentUser.current = saved; setUser(saved);
         }
       }
-      await AsyncStorage.removeItem("connect_token");
+      await AsyncStorage.removeItem("connect_token").catch(() => {});
       if (intent.current !== refreshIntent) return;
-      // A fresh web visit does not need to wake the API. Invalid cache shape is
-      // treated as no saved profile; cookie-only restore requires explicit login.
-      if (Platform.OS === "web" && !existing && !saved) {
-        await forget(refreshIntent); return;
-      }
+      // On web the first-party HttpOnly cookie can outlive the profile cache.
+      // The same-origin proxy answers locally when no such cookie is present.
       const token = await getToken();
       if (intent.current !== refreshIntent) return;
       if (!token) {await forget(refreshIntent); return;}
       const next = expectedUser ? await api.getAs<User>(expectedUser, "/auth/me") : await api.get<User>("/auth/me");
       if (intent.current !== refreshIntent) return;
-      if (!next || typeof next.id !== "string" || typeof next.name !== "string" ||
-          (expectedUser && next.id !== expectedUser)) throw new ApiError("Your account changed. Please sign in again.", 401);
+      if (!next || typeof next.id !== "string" || !next.id || typeof next.name !== "string") {
+        throw new ApiError("KUKU couldn’t read your profile. Please try again.", 502);
+      }
+      if (expectedUser && next.id !== expectedUser) throw new ApiError("Your account changed. Please sign in again.", 401);
       await remember(next, refreshIntent);
       if (intent.current !== refreshIntent) return;
       validatedUser.current = next.id;
@@ -97,7 +97,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       markRestoring(false, refreshIntent); setError(null);
     } catch (failure) {
       if (intent.current !== refreshIntent) return;
-      if (failure instanceof ApiError && [401, 403].includes(failure.status)) {
+      if (failure instanceof ApiError && failure.status === 401) {
         await setToken(null);
         if (intent.current === refreshIntent) await forget(refreshIntent);
       } else if (wasValidated) {

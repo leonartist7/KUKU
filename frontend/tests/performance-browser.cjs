@@ -17,7 +17,7 @@ const server=http.createServer(async(req,res)=>{
   if(p.startsWith("/api/")){
    apiRequests.push({method:req.method,path:p});
    const json=(data,status=200)=>{res.writeHead(status,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(data));};
-   if(p==="/api/auth/refresh"){if(gate)await gate.promise;return json({token:"synthetic-perf-token",user});}
+   if(p==="/api/auth/refresh"){if(!(req.headers.cookie||"").includes("kuku_refresh=synthetic-perf-cookie"))return json({detail:"Sign in again"},401);if(gate)await gate.promise;return json({token:"synthetic-perf-token",user});}
    if(p==="/api/auth/me")return json(user);
    if(p==="/api/auth/ws-ticket"){if(ticketGate)await ticketGate;return json({detail:"Synthetic HTTP fallback"},503);}
    if(p==="/api/messages/sync")return json({events:[],cursor:0,reset:false});
@@ -56,8 +56,9 @@ const report={schema_version:1,checked_out_commit:execFileSync("git",["rev-parse
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));const origin="http://127.0.0.1:"+server.address().port;
  const browser=await chromium.launch({headless:true,args:["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
  const errors=[],external=[];let activePage=null;
- async function context(saved=false){
+ async function context(saved=false,hasCookie=saved){
   const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:"reduce",serviceWorkers:"block"});
+  if(hasCookie)await ctx.addCookies([{name:"kuku_refresh",value:"synthetic-perf-cookie",url:origin+"/api/auth/refresh",httpOnly:true,sameSite:"Lax"}]);
   if(saved)await ctx.addInitScript(u=>localStorage.setItem("kuku_profile",JSON.stringify(u)),user);
   const page=await ctx.newPage();activePage=page;page.setDefaultTimeout(30000);page.on("pageerror",e=>errors.push(String(e)));
   page.on("request",r=>{const u=new URL(r.url());if(!["127.0.0.1",""].includes(u.hostname)&&!["data:","blob:"].includes(u.protocol))external.push(u.hostname);});
@@ -83,14 +84,25 @@ const report={schema_version:1,checked_out_commit:execFileSync("git",["rev-parse
  try{
   for(let i=0;i<3;i++){
    const p=await context();apiRequests=[];const started=await beginAction(p);await p.page.goto(origin+"/login");await p.page.getByTestId("auth-switch").waitFor();report.loads.push(await metrics(p,"fresh-"+i,started));if(i===0){report.font_validation=await p.page.evaluate(async()=>{const names=["Fraunces_400Regular","Fraunces_600SemiBold","DMSans_400Regular","DMSans_500Medium","DMSans_600SemiBold","ionicons"];await Promise.race([Promise.all(names.map(name=>document.fonts.load('16px "'+name+'"'))),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Fixture font validation timed out")),10000))]);return Array.from(document.fonts).map(f=>({family:f.family,status:f.status}));});}
-   assert.equal(apiRequests.length,0,"Fresh sign-in must not wake the API");
+   assert.deepEqual(apiRequests.map(r=>r.path),["/api/auth/refresh"],"A fresh sign-in makes only the local session check");
    const reloaded=await beginAction(p);await p.page.reload();await p.page.getByTestId("auth-switch").waitFor();report.loads.push(await metrics(p,"repeat-"+i,reloaded));
-   assert.equal(apiRequests.length,0,"Repeated fresh sign-in must not wake the API");await p.ctx.close();
+   assert.deepEqual(apiRequests.map(r=>r.path),["/api/auth/refresh","/api/auth/refresh"],"Each fresh page checks once and performs no private requests");await p.ctx.close();
   }
   for(const family of ["Fraunces_400Regular","Fraunces_600SemiBold","DMSans_400Regular","DMSans_500Medium","DMSans_600SemiBold"]){assert.ok(report.font_validation.some(f=>f.family.replace(/['"]/g,"")===family&&f.status==="loaded"),"Selected font loads: "+family);}
   assert.ok(report.font_validation.some(f=>f.family.replace(/['"]/g,"")==="ionicons"&&f.status==="loaded"),"Used Ionicons font loads");
   report.checks.push("All five brand fonts and the used Ionicons font load under their existing names");
-  report.checks.push("Fresh and repeat sign-in make zero API requests");
+  report.checks.push("Fresh and repeat sign-in make just the first-party session check");
+  // Open with a valid HttpOnly cookie but without any local identity storage.
+  const cookieOnly=await context(false,true);
+  await cookieOnly.page.goto(origin+"/");await cookieOnly.page.getByTestId("chat-row-perf-chat").waitFor();
+  assert.equal(await cookieOnly.page.getByTestId("auth-switch").count(),0);
+  await cookieOnly.page.evaluate(()=>localStorage.removeItem("kuku_profile"));
+  await cookieOnly.page.reload();await cookieOnly.page.getByTestId("chat-row-perf-chat").waitFor();
+  await cookieOnly.ctx.clearCookies();
+  await cookieOnly.page.reload();await cookieOnly.page.getByTestId("auth-switch").waitFor();
+  assert.equal(await cookieOnly.page.getByTestId("chat-row-perf-chat").count(),0,"A missing session must not reveal the cached account");
+  await cookieOnly.ctx.close();
+  report.checks.push("A valid HttpOnly cookie opens Chats without local profile storage, while an absent cookie goes to sign-in");
   const p=await context(true);apiRequests=[];let release;gate={promise:new Promise(r=>release=r)};
   let releaseInbox,releaseTicket;
   inboxGate=new Promise(r=>releaseInbox=r);
