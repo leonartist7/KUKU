@@ -42,6 +42,23 @@ test("API proxy preserves cookies without caching", async () => {
   } finally {global.fetch=oldFetch;if(oldOrigin===undefined)delete process.env.BACKEND_URL;else process.env.BACKEND_URL=oldOrigin;}
 });
 
+test("Vercel returns a local uncached 401 for a web session check without the refresh cookie", async () => {
+  const handler = require("../api/[...path].js");
+  const oldFetch=global.fetch;
+  let upstreamCalls=0;
+  global.fetch=async()=>{upstreamCalls++;throw new Error("must not call upstream");};
+  try {
+    for(const cookie of [undefined,"theme=dusk","not_kuku_refresh=test","kuku_refresh=; theme=dusk"]){
+      const headers={};
+      const res={setHeader:(k,v)=>headers[k]=v,status:(code)=>{res.statusCode=code;return res;},json:(v)=>res.body=v};
+      await handler({url:"/api/auth/refresh",method:"POST",headers:{cookie,"x-kuku-platform":"web"},body:{}},res);
+      assert.equal(res.statusCode,401);
+      assert.equal(headers["Cache-Control"],"no-store");
+    }
+    assert.equal(upstreamCalls,0);
+  } finally {global.fetch=oldFetch;}
+});
+
 function outboxHarness(storage, send) {
   const ts=require("typescript");
   const source=ts.transpileModule(fs.readFileSync("src/outbox.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
