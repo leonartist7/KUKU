@@ -1,5 +1,5 @@
 # KUKU autonomous implementation ledger
-Updated: 2026-12-18T20:34:53.013Z
+Updated: 2026-12-18T23:10:34.066Z
 
 ## Authority and source
 The user authorized implementation of the master plan in phases, coordinated subagents
@@ -29,7 +29,7 @@ and recurring continuation work. This ledger is the shared checkpoint, not a com
     and remaining items require credentials, billing decisions or physical acceptance.
 
 ## Coordination
-Current controller: root, Lanterns startup. Lease ACTIVE from 2026-12-18T20:34:53.013Z until 2026-12-18T22:34:53.013Z.
+Current controller: none. Lanterns startup delivered and verified; lease COMPLETE.
 Work was performed through connected GitHub/provider APIs and cloud CI; never assume a prior local worktree exists.
 Future scheduled passes must fetch the remote implementation branch and use their actual writable environment.
 
@@ -52,7 +52,13 @@ Initial package owners (all returned; no agent has an outstanding write):
 | 6 Android/release | TEST APK + RECOVERY REHEARSAL + REPORT-ONLY PROVIDER INVENTORY VERIFIED; PRODUCTION GATED | Physical install/push/signing, live backup/media recovery and full erasure still open |
 
 
-## Current authoritative checkpoint
+## Current authoritative checkpoint — Lanterns
+- The [KUKU beta](https://kuku-git-codex-kuku-release-20261027-lionovart.vercel.app/) serves Lanterns on Vercel deployment `dpl_HtZJ7wgRQ1cjew73bG4BkHgDBGpP`, READY at runtime `fb8883939ed901d67a5b0f6f1e61271560c52b22`. Existing alias identity and access settings preserved. The live root and login returned HTTP 200 and their shared entry bundle contains the new screen. Frontend-only rollout; no backend deploy or change.
+- One scene covers saved-session proof and the first authenticated inbox response. Lanterns become interactive during the wait and their state persists through the handoff. Retry stays in place. The inbox opens from the successful first read without waiting for the live connection; new sessions and direct routes keep their navigation. Actual server latency is unchanged.
+- [PR #18](https://github.com/leonartist7/KUKU/pull/18) source `cbb3bba8d9fcdc0852a170bdf82b109d219f18cd`, exact tested tree `9f6f3de0756de2b266182f6a2f079024e879015b`. [Run 50393838795](https://github.com/leonartist7/KUKU/actions/runs/50393838795) passed: 214 frontend cases, TypeScript/export, all browser journeys, backend suite and standalone Android test build. The fixture delayed session, inbox and realtime separately; it verified the lit lantern persists, a failed inbox retries in place, and chats open from one read per attempt before realtime finishes. The 390px screenshot from artifact 17268518414 was inspected. Android artifact 17269448970 passed standalone compilation/signature checks; no physical device acceptance.
+- Calls and existing deployment gates are unchanged. Next independent maintenance item remains compatible dependency updates. No hosting, schedule, billing, data, production, or access-protection changes.
+
+## F50 historical checkpoint (superseded by Lanterns)
 This section supersedes historical pending statements below.
 - F50 completes50 numbered synthetic usefulness/debugging scenarios across chat, media, Spaces/call readiness, safety authorization and queue recovery. See docs/FIFTY_SIMULATIONS_2026-11-28.md and its five exact ten-row domain matrices. Passing safeguards are distinguished from repairs; no physical acceptance or fifty-distinct-bug claim is made.
 - Tested source `de47d222828276f594c19b2916e533b23ba60670` merged through PR #17 as compatible API/frontend runtime `629604da6e8749d962bd7632bb8ccd6b9fc93069`. Exact shared tree `28cc97c441417f19bfd6bd201fdf370eacdcecee`; controlled checkout47da1b43a2f42e2856734b973ab151320edebd68 records that tree/source. Final evidence updates are documentation-only.
