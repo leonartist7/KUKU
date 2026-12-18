@@ -1,5 +1,5 @@
 # KUKU autonomous implementation ledger
-Updated: 2026-12-18T23:12:41.209Z
+Updated: 2026-12-18T23:20:10.098Z
 
 ## Authority and source
 The user authorized implementation of the master plan in phases, coordinated subagents
@@ -29,7 +29,7 @@ and recurring continuation work. This ledger is the shared checkpoint, not a com
     and remaining items require credentials, billing decisions or physical acceptance.
 
 ## Coordination
-Current controller: root, keep sign-in across launches. Lease ACTIVE from 2026-12-18T23:12:41.209Z until 2026-12-19T01:12:41.209Z.
+Current controller: none. Saved sign-in verified and live on Vercel; lease COMPLETE.
 Work was performed through connected GitHub/provider APIs and cloud CI; never assume a prior local worktree exists.
 Future scheduled passes must fetch the remote implementation branch and use their actual writable environment.
 
@@ -52,7 +52,12 @@ Initial package owners (all returned; no agent has an outstanding write):
 | 6 Android/release | TEST APK + RECOVERY REHEARSAL + REPORT-ONLY PROVIDER INVENTORY VERIFIED; PRODUCTION GATED | Physical install/push/signing, live backup/media recovery and full erasure still open |
 
 
-## Current authoritative checkpoint — Lanterns
+## Current authoritative checkpoint — Saved sign-in
+- [KUKU beta](https://kuku-git-codex-kuku-release-20261027-lionovart.vercel.app/) uses Vercel deployment `dpl_HGp56FovCAZaXdnvQb16nco6d5Ce` READY at runtime `ad414d7360178b076162be9ffbd7d4661e9aedee` with the same alias/access settings. Live root200; the cookie-free session check returned401/no-store. No backend changes or deployment.
+- A valid first-party HttpOnly session restores across launches even when the device display profile cache is missing or inaccessible. Fresh visitors get one local Vercel check with no upstream request when the cookie is absent. Genuine expired/revoked sessions still sign out; temporary response/connection errors leave the session available to retry. Existing saved-identity checks remain; no password is stored.
+- [PR #19](https://github.com/leonartist7/KUKU/pull/19) source `273e2a020e38d67b5a4abd609dbd700bb0f48965`, same tree `98c39fbedb69ed1a903906d45818788f9f0e35d1` as runtime. [Run 50408544849](https://github.com/leonartist7/KUKU/actions/runs/50408544849): frontend217, TypeScript/export, browser journeys, and backend suite passed. Real browser fixture reopened Chats with only a synthetic HttpOnly cookie and verified sign-in after cookie removal; no personal account accessed. Standalone Android workflow is separate from the web rollout. Dependency maintenance and prior external gates are unchanged.
+
+## Lanterns historical checkpoint
 - The [KUKU beta](https://kuku-git-codex-kuku-release-20261027-lionovart.vercel.app/) serves Lanterns on Vercel deployment `dpl_HtZJ7wgRQ1cjew73bG4BkHgDBGpP`, READY at runtime `fb8883939ed901d67a5b0f6f1e61271560c52b22`. Existing alias identity and access settings preserved. The live root and login returned HTTP 200 and their shared entry bundle contains the new screen. Frontend-only rollout; no backend deploy or change.
 - One scene covers saved-session proof and the first authenticated inbox response. Lanterns become interactive during the wait and their state persists through the handoff. Retry stays in place. The inbox opens from the successful first read without waiting for the live connection; new sessions and direct routes keep their navigation. Actual server latency is unchanged.
 - [PR #18](https://github.com/leonartist7/KUKU/pull/18) source `cbb3bba8d9fcdc0852a170bdf82b109d219f18cd`, exact tested tree `9f6f3de0756de2b266182f6a2f079024e879015b`. [Run 50393838795](https://github.com/leonartist7/KUKU/actions/runs/50393838795) passed: 214 frontend cases, TypeScript/export, all browser journeys, backend suite and standalone Android test build. The fixture delayed session, inbox and realtime separately; it verified the lit lantern persists, a failed inbox retries in place, and chats open from one read per attempt before realtime finishes. The 390px screenshot from artifact 17268518414 was inspected. Android artifact 17269448970 passed standalone compilation/signature checks; no physical device acceptance.
