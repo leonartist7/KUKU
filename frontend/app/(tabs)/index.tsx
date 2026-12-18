@@ -1,8 +1,9 @@
-import React, {useCallback, useMemo, useRef, useState} from "react";
+import React, {useCallback, useContext, useMemo, useRef, useState} from "react";
 import {View, Text, StyleSheet, Pressable, FlatList, RefreshControl, ActivityIndicator} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useRouter, useFocusEffect} from "expo-router";
-import {api, Chat} from "../../src/api";
+import {api, Chat, getSessionEpoch} from "../../src/api";
+import {InitialInboxContext} from "../../src/initialInbox";
 import {layout, Palette, radius, spacing, typography} from "../../src/theme";
 import {useTheme} from "../../src/ThemeContext";
 import {useAuth} from "../../src/AuthContext";
@@ -36,11 +37,16 @@ export default function HomeScreen() {
   const router = useRouter(); const {c, f} = useTheme(); const {user} = useAuth();
   const uid = user?.id;
   const styles = useMemo(() => makeStyles(c, f), [c, f]);
-  const [chats, setChats] = useState<Chat[]>([]);
-  const [loading, setLoading] = useState(true); const [refreshing, setRefreshing] = useState(false);
+  const epoch = getSessionEpoch();
+  const scope = uid ? uid + ":" + epoch : undefined;
+  const seed = useContext(InitialInboxContext);
+  const startupChats = seed && seed.uid === uid && seed.epoch === epoch && !seed.opened ? seed.chats : undefined;
+  const firstSeed = useRef(startupChats ? seed : undefined);
+  const [chats, setChats] = useState<Chat[]>(() => startupChats ?? []);
+  const [loading, setLoading] = useState(!startupChats); const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(""); const [focusedControl, setFocusedControl] = useState<string | null>(null);
-  const request = useRef(0); const visible = useRef(false); const account = useRef<string | undefined>(undefined);
-  const loaded = useRef(false);
+  const request = useRef(0); const visible = useRef(false); const account = useRef(scope);
+  const loaded = useRef(!!startupChats);
 
   const load = useCallback(async (refresh = false) => {
     if (!uid) return;
@@ -60,15 +66,17 @@ export default function HomeScreen() {
 
   useFocusEffect(useCallback(() => {
     visible.current = true;
-    if (account.current !== uid) {account.current = uid; loaded.current = false; setChats([]); setError("");}
-    setLoading(!loaded.current); void load();
+    if (account.current !== scope) {account.current = scope; firstSeed.current = undefined; loaded.current = false; setChats([]); setError("");}
+    setLoading(!loaded.current);
+    if (firstSeed.current) {firstSeed.current.opened = true; firstSeed.current = undefined;}
+    else void load();
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = uid ? subscribeChatEvents(uid, () => {
       if (refreshTimer !== undefined) return;
       refreshTimer = setTimeout(() => {refreshTimer = undefined; if (visible.current) void load();}, 120);
     }) : () => {};
     return () => {visible.current = false; request.current++; unsubscribe(); if (refreshTimer !== undefined) clearTimeout(refreshTimer);};
-  }, [uid, load]));
+  }, [uid, scope, load]));
 
   return <SafeAreaView style={styles.safe} edges={["top"]}><ContentFrame reading>
     <PageHeader title="Chats" subtitle="Your people, a little closer." trailing={<View style={{flexDirection: "row", alignItems: "center", gap: 6}}>
@@ -80,7 +88,7 @@ export default function HomeScreen() {
       </Pressable>
     </View>}/>
     {loading ? <View style={styles.center} accessibilityLiveRegion="polite"><ActivityIndicator color={c.primaryDark}/><Text style={styles.loadingText}>Gathering your conversations…</Text></View> :
-      error && !chats.length ? <ScreenState error icon="cloud-offline-outline" title="Let's reconnect" detail={error + " Your account is still here."}
+      error && !chats.length ? <ScreenState error icon="cloud-offline-outline" title="Chats couldn’t load" detail={error + " Your account is still here."}
         action={{label: "Try again", onPress: () => {setLoading(true); void load();}, testID: "chats-retry"}}/> :
       <FlatList data={chats} keyExtractor={chat => chat.id} contentContainerStyle={styles.list}
         initialNumToRender={12} maxToRenderPerBatch={12} windowSize={7}

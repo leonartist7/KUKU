@@ -159,17 +159,15 @@ test("invalid and disabled sessions clear cached identity and never become authe
 test("network failure keeps a cached shell unproven until a successful retry", async () => {
   const h = authHarness(); await settle(); h.token.reject(new Error("offline")); await settle();
   assert.equal(h.value.user.id, "alice"); assert.equal(h.value.restoring, true); assert.match(h.value.connectionNotice, /check your connection/i);
-  assert.ok(findTestId(h.tree, "session-restore-notice"));
-  assert.ok(findTestId(h.tree, "session-restore-retry"));
+  assert.equal(typeof h.value.refresh, "function");
   assert.equal(h.storage.has("kuku_profile"), true); h.unmount();
 });
 
 test("a real failed restore offers retry and returns quietly to a server-proven account", async () => {
   const h = authHarness(); await settle();
   h.token.reject(new Error("offline")); await settle();
-  const retry = findTestId(h.tree, "session-restore-retry"); assert.ok(retry);
   assert.equal(h.actualUser, null); assert.equal(h.value.restoring, true);
-  const token = h.nextToken(); retry.props.onPress(); await settle();
+  const token = h.nextToken(); void h.value.refresh(); await settle();
   assert.equal(h.value.connectionNotice, null); assert.equal(findTestId(h.tree, "session-restore-notice"), undefined);
   assert.equal(h.actualUser, null); assert.equal(h.calls.some(call => call[0] === "GETAS"), false);
   token.resolve("alice-access"); await settle();
@@ -210,8 +208,8 @@ test("failed sign-out leaves cached identity unproven and makes its reconnect re
   h.api.postAs = async () => {throw new Error("offline logout");};
   await assert.rejects(h.value.signOut(), /offline logout/); await settle();
   assert.equal(h.value.user.id, "alice"); assert.equal(h.value.restoring, true);
-  const retry = findTestId(h.tree, "session-restore-retry"); assert.ok(retry, "Do not leave a cancelled restore spinner blocking Retry");
-  retry.props.onPress(); await settle(); h.token.resolve("alice-access"); await settle();
+  assert.match(h.value.connectionNotice, /saved session has been kept/i);
+  void h.value.refresh(); await settle(); h.token.resolve("alice-access"); await settle();
   assert.equal(h.value.user.id, "alice"); assert.equal(h.value.restoring, false); h.unmount();
 });
 

@@ -1,12 +1,10 @@
 import {clearOutbox} from "./outbox";
 import {setBrowserPushAccount} from "./browserPush";
 import React, {createContext, useContext, useEffect, useState, useCallback, useRef} from "react";
-import {Platform, View, Text, Pressable, ActivityIndicator} from "react-native";
-import {SafeAreaView} from "react-native-safe-area-context";
+import {Platform} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {api, getToken, setToken, acceptSession, ApiError, onSessionExpired, User, getSessionEpoch, setExpectedRestoredUser} from "./api";
 import {readCachedProfile, canShowCachedShell} from "./cachedProfile";
-import {useTheme} from "./ThemeContext";
 
 type AuthState = {
   user: User | null | undefined;
@@ -29,7 +27,6 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
   const [user, setUser] = useState<User | null | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
-  const [checking, setChecking] = useState(false);
   const currentUser = useRef(user); currentUser.current = user;
   const validatedUser = useRef<string | null>(null);
   const restoringRef = useRef(true);
@@ -55,7 +52,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     if (intent.current !== expectedIntent) return;
     validatedUser.current = null;
     currentUser.current = null; setUser(null);
-    markRestoring(false, expectedIntent); setChecking(false); setError(null);
+    markRestoring(false, expectedIntent); setError(null);
     await remember(null, expectedIntent);
   }, [markRestoring, remember]);
 
@@ -64,7 +61,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     const sessionEpoch = getSessionEpoch();
     const wasValidated = !!validatedUser.current && currentUser.current?.id === validatedUser.current;
     if (!wasValidated) markRestoring(true, refreshIntent);
-    setChecking(true); setError(null);
+    setError(null);
     try {
       const existing = currentUser.current;
       const raw = existing ? null : await AsyncStorage.getItem(PROFILE_KEY);
@@ -109,18 +106,16 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         setError("KUKU couldn't refresh your account. Your current session has been kept.");
       } else {
         markRestoring(true, refreshIntent);
-        setError(currentUser.current ? "We couldn’t load your messages. Check your connection and try again." :
+        setError(currentUser.current ? "We couldn’t restore your session. Check your connection and try again." :
           "KUKU couldn't connect. Your saved session has been kept. Please try again.");
       }
-    } finally {
-      if (intent.current === refreshIntent) setChecking(false);
     }
   }, [forget, markRestoring, remember]);
 
   useEffect(() => {
     const stop = onSessionExpired(() => {
       const expiredIntent = ++intent.current;
-      validatedUser.current = null; setChecking(false);
+      validatedUser.current = null;
       void forget(expiredIntent).catch(() => {});
     });
     void refresh();
@@ -129,35 +124,25 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     const loginIntent = ++intent.current; setError(null);
-    try {
-      const data = await api.post("/auth/login", {email, password});
-      if (intent.current !== loginIntent) return;
-      markRestoring(true, loginIntent);
-      await acceptSession(data);
-      if (intent.current !== loginIntent) return;
-      await remember(data.user, loginIntent);
-      if (intent.current !== loginIntent) return;
-      validatedUser.current = data.user.id; markRestoring(false, loginIntent); setChecking(false);
-    } catch (failure) {
-      if (intent.current === loginIntent) setChecking(false);
-      throw failure;
-    }
+    const data = await api.post("/auth/login", {email, password});
+    if (intent.current !== loginIntent) return;
+    markRestoring(true, loginIntent);
+    await acceptSession(data);
+    if (intent.current !== loginIntent) return;
+    await remember(data.user, loginIntent);
+    if (intent.current !== loginIntent) return;
+    validatedUser.current = data.user.id; markRestoring(false, loginIntent);
   }, [markRestoring, remember]);
   const signUp = useCallback(async (email: string, password: string, name: string, invite_token?: string) => {
     const signupIntent = ++intent.current; setError(null);
-    try {
-      const data = await api.post("/auth/register", {email, password, name, invite_token});
-      if (intent.current !== signupIntent) return;
-      markRestoring(true, signupIntent);
-      await acceptSession(data);
-      if (intent.current !== signupIntent) return;
-      await remember(data.user, signupIntent);
-      if (intent.current !== signupIntent) return;
-      validatedUser.current = data.user.id; markRestoring(false, signupIntent); setChecking(false);
-    } catch (failure) {
-      if (intent.current === signupIntent) setChecking(false);
-      throw failure;
-    }
+    const data = await api.post("/auth/register", {email, password, name, invite_token});
+    if (intent.current !== signupIntent) return;
+    markRestoring(true, signupIntent);
+    await acceptSession(data);
+    if (intent.current !== signupIntent) return;
+    await remember(data.user, signupIntent);
+    if (intent.current !== signupIntent) return;
+    validatedUser.current = data.user.id; markRestoring(false, signupIntent);
   }, [markRestoring, remember]);
 
   // Use only after the server has confirmed logout/account closure.
@@ -182,7 +167,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       await clearLocalSession(id);
     } catch (failure) {
       if (intent.current === logoutIntent) {
-        setChecking(false);
+       
         // Signing out cancels an unproven restore. If it fails, keep an
         // actionable retry instead of leaving the quiet shell stranded.
         if (restoringRef.current) setError("We couldn’t connect. Your saved session has been kept. Please try again.");
@@ -207,31 +192,9 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     await remember(next);
   }, [remember]);
 
-  if (error && user === undefined) return <View style={{flex: 1, justifyContent: "center", padding: 32, backgroundColor: "#FBF9F6"}}>
-    <Text accessibilityRole="alert">{error}</Text>
-    <Pressable accessibilityRole="button" onPress={() => {void refresh();}} style={{paddingVertical: 20}}><Text>Try again</Text></Pressable>
-  </View>;
-  // Routine session restoration is quiet; only a real failure needs a notice.
-  const connectionNotice = error;
   return <AuthContext.Provider value={{user, restoring, signIn, signUp, signOut, refresh, updateProfile, updatePhoto,
-    connectionNotice, finishClosedAccount: clearLocalSession}}>
-    <View style={{flex: 1}}>
-      {restoring && user && connectionNotice ? <RestoreNotice message={connectionNotice} busy={checking} onRetry={() => {void refresh();}}/> : null}
-      <View style={{flex: 1}}>{children}</View>
-    </View>
+    connectionNotice: error, finishClosedAccount: clearLocalSession}}>
+    {children}
   </AuthContext.Provider>;
-}
-function RestoreNotice({message, busy, onRetry}: {message: string; busy: boolean; onRetry: () => void}) {
-  const {c, f} = useTheme();
-  return <SafeAreaView edges={["top"]} style={{backgroundColor: c.surface}} testID="session-restore-notice">
-    <View style={{paddingHorizontal: 16, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12}}>
-      {busy ? <ActivityIndicator size="small" color={c.primaryDark}/> : null}
-      <Text accessibilityLiveRegion="polite" style={{flex: 1, minWidth: 0, fontFamily: f.body, fontSize: 14, lineHeight: 20, color: c.text}}>{message}</Text>
-      {!busy ? <Pressable accessibilityRole="button" accessibilityLabel="Retry account connection" testID="session-restore-retry" onPress={onRetry}
-        style={{minHeight: 44, paddingHorizontal: 8, alignItems: "center", justifyContent: "center"}}>
-        <Text style={{fontFamily: f.bodyMedium, fontSize: 14, color: c.primaryDark}}>Retry</Text>
-      </Pressable> : null}
-    </View>
-  </SafeAreaView>;
 }
 export const useAuth = () => useContext(AuthContext);

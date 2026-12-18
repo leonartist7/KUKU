@@ -4,10 +4,9 @@ import ChatRealtimeProvider from "../src/ChatRealtimeProvider";
 import OngoingCallBanner from "../src/OngoingCallBanner";
 import OutboxRunner from "../src/OutboxRunner";
 import React, {useEffect, useState} from "react";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { StatusBar } from "expo-status-bar";
-import { View, Text, ActivityIndicator, StyleSheet, Platform } from "react-native";
 import { useFonts } from "expo-font";
 const Fraunces_400Regular = require("@expo-google-fonts/fraunces/400Regular/Fraunces_400Regular.ttf");
 const Fraunces_600SemiBold = require("@expo-google-fonts/fraunces/600SemiBold/Fraunces_600SemiBold.ttf");
@@ -17,7 +16,8 @@ const DMSans_600SemiBold = require("@expo-google-fonts/dm-sans/600SemiBold/DMSan
 import { AuthProvider, useAuth } from "../src/AuthContext";
 import { ThemeProvider, useTheme } from "../src/ThemeContext";
 import { CallProvider } from "../src/CallContext";
-import { colors } from "../src/theme";
+import StartupLanterns from "../src/StartupLanterns";
+import {InitialInboxContext, useInitialInbox} from "../src/initialInbox";
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -30,11 +30,11 @@ export default function RootLayout() {
 
   const [fontFallback,setFontFallback]=useState(false);
   useEffect(()=>{
-    if(fontsLoaded||fontError||Platform.OS!=="web")return;
+    if(fontsLoaded||fontError)return;
     const timer=setTimeout(()=>setFontFallback(true),2500);
     return()=>clearTimeout(timer);
   },[fontsLoaded,fontError]);
-  if (!fontsLoaded && !fontError && !fontFallback) return <StartupStatus/>;
+  const fontsReady = fontsLoaded || !!fontError || fontFallback;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -44,7 +44,7 @@ export default function RootLayout() {
           <OutboxRunner />
           <NotificationListener />
           <MessageSoundListener />
-          <ThemedStack />
+          <ThemedStack fontsReady={fontsReady} />
           </ChatRealtimeProvider>
         </AuthProvider>
       </ThemeProvider>
@@ -52,12 +52,24 @@ export default function RootLayout() {
   );
 }
 
-function ThemedStack() {
+function ThemedStack({fontsReady}: {fontsReady: boolean}) {
   const { c } = useTheme();
-  const { user } = useAuth();
-  if (user === undefined) return <StartupStatus color={c.primary} background={c.bg}/>;
+  const {user, restoring, connectionNotice, refresh} = useAuth();
+  const path = usePathname();
   const verified = !!user?.email_verified;
+  // Explicit deep links keep their own destination; the normal entry waits for
+  // an authenticated inbox, never for a socket handshake.
+  const defaultEntry = path === "/" || path === "/login";
+  const inbox = useInitialInbox(!restoring && verified && user?.onboarding_complete !== false ? user?.id : undefined, defaultEntry);
+  const waitingForAccount = user === undefined || (restoring && user !== null);
+  const waitingForInbox = inbox.waiting;
+  if (waitingForAccount || waitingForInbox || !fontsReady) {
+    const error = waitingForAccount ? connectionNotice : waitingForInbox ? inbox.error : null;
+    return <StartupLanterns error={error} retry={error ? (waitingForAccount ? refresh : inbox.retry) : undefined}
+      phase={waitingForInbox ? "inbox" : "account"}/>;
+  }
   return (
+    <InitialInboxContext.Provider value={inbox.seed}>
     <CallProvider>
       <StatusBar style={c.isDark ? "light" : "dark"} />
       <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: c.bg}, animation: "fade"}}>
@@ -90,25 +102,7 @@ function ThemedStack() {
       </Stack>
       <OngoingCallBanner />
     </CallProvider>
+    </InitialInboxContext.Provider>
   );
 }
 
-function StartupStatus({color=colors.primary,background=colors.bg}:{color?:string;background?:string}){
-  const [slow,setSlow]=useState(false);
-  useEffect(()=>{const timer=setTimeout(()=>setSlow(true),8000);return()=>clearTimeout(timer);},[]);
-  return <View testID="startup-status" accessibilityLiveRegion="polite" style={[styles.loading,{backgroundColor:background,padding:32,gap:16}]}>
-    <Text style={{fontSize:24,fontWeight:"600",letterSpacing:2,color}}>KUKU</Text>
-    <ActivityIndicator color={color}/>
-    <Text style={{fontSize:16,color,textAlign:"center"}}>{slow?"Opening your space":"Opening your space"}</Text>
-    <Text style={{fontSize:14,lineHeight:21,color,textAlign:"center",maxWidth:340}}>{slow?"Taking a little longer. Your account will open when it’s ready.":"A little closer, in a moment."}</Text>
-  </View>;
-}
-
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
