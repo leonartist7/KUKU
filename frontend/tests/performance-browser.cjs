@@ -10,7 +10,7 @@ const olderHistory=Array.from({length:50},(_,i)=>({id:"perf-old-"+i,chat_id:"per
 const currentHistory=Array.from({length:100},(_,i)=>({id:"perf-"+i,chat_id:"perf-chat",sender_id:other.id,sender_name:other.name,type:"text",text:"Performance note "+i+(i%9===0?" with a longer second line to exercise variable-height rows.":""),created_at:new Date(Date.UTC(2026,10,4,10,0,i)).toISOString(),revision:0}));
 let history=[...olderHistory,...currentHistory];
 const files=Array.from({length:80},(_,i)=>({id:"file-"+i,chat_id:"perf-chat",sender_id:other.id,sender:other,type:"image",file_name:"Fixture photo "+i,attachment_id:"perf-asset-"+i,created_at:"2026-11-04T10:00:00Z",file_size:1024}));
-let gate=null,apiRequests=[],previewRequests=[],fullPhoto=PHOTO;const cache=new Map();
+let gate=null,inboxGate=null,ticketGate=null,inboxFail=false,apiRequests=[],previewRequests=[],fullPhoto=PHOTO;const cache=new Map();
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://127.0.0.1"),p=decodeURIComponent(url.pathname);
@@ -19,9 +19,9 @@ const server=http.createServer(async(req,res)=>{
    const json=(data,status=200)=>{res.writeHead(status,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(data));};
    if(p==="/api/auth/refresh"){if(gate)await gate.promise;return json({token:"synthetic-perf-token",user});}
    if(p==="/api/auth/me")return json(user);
-   if(p==="/api/auth/ws-ticket")return json({detail:"Synthetic HTTP fallback"},503);
+   if(p==="/api/auth/ws-ticket"){if(ticketGate)await ticketGate;return json({detail:"Synthetic HTTP fallback"},503);}
    if(p==="/api/messages/sync")return json({events:[],cursor:0,reset:false});
-   if(p==="/api/chats")return json([{id:"perf-chat",type:"direct",other,last_message:history[history.length-1],updated_at:history[history.length-1].created_at}]);
+   if(p==="/api/chats"){if(inboxGate)await inboxGate;if(inboxFail)return json({detail:"Synthetic inbox timeout"},503);return json([{id:"perf-chat",type:"direct",other,last_message:history[history.length-1],updated_at:history[history.length-1].created_at}]);}
    if(p==="/api/chats/perf-chat")return json({id:"perf-chat",type:"direct",other});
    if(p==="/api/chats/perf-chat/messages/resolve"){let body="";for await(const chunk of req)body+=chunk;const ids=JSON.parse(body).message_ids;return json(history.filter(m=>ids.includes(m.id)));}
    if(p==="/api/chats/perf-chat/messages"){
@@ -92,13 +92,31 @@ const report={schema_version:1,checked_out_commit:execFileSync("git",["rev-parse
   report.checks.push("All five brand fonts and the used Ionicons font load under their existing names");
   report.checks.push("Fresh and repeat sign-in make zero API requests");
   const p=await context(true);apiRequests=[];let release;gate={promise:new Promise(r=>release=r)};
-  const shellStarted=await beginAction(p);await p.page.goto(origin+"/");await p.page.getByTestId("profile-button").waitFor();
-  assert.equal(await p.page.getByTestId("session-restore-notice").count(),0,"Routine cached-profile restoration is quiet");
-  report.cached_shell=await metrics(p,"saved-profile-before-server-proof",shellStarted);
-  assert.equal(apiRequests.filter(r=>!["/api/auth/refresh","/api/auth/me"].includes(r.path)).length,0,"Unproven cached shell must not dispatch private requests");
-  gate=null;release();await p.page.getByTestId("chat-row-perf-chat").waitFor();
-  assert.equal(await p.page.getByTestId("session-restore-notice").count(),0,"Successful account proof needs no connection banner");
-  report.checks.push("Saved profile shell paints quietly before held refresh, without private operations");
+  let releaseInbox,releaseTicket;
+  inboxGate=new Promise(r=>releaseInbox=r);
+  ticketGate=new Promise(r=>releaseTicket=r);
+  const shellStarted=await beginAction(p);await p.page.goto(origin+"/");await p.page.getByTestId("startup-status").waitFor();
+  assert.equal(await p.page.getByTestId("profile-button").count(),0,"The inbox must stay hidden before server proof");
+  report.cached_shell=await metrics(p,"lanterns-before-server-proof",shellStarted);
+  assert.equal(apiRequests.filter(r=>!["/api/auth/refresh","/api/auth/me"].includes(r.path)).length,0,"Cached profile must not dispatch private requests");
+  const lantern=p.page.getByTestId("startup-lantern-0");
+  await lantern.click();
+  assert.equal(await lantern.getAttribute("aria-label"),"Dim lantern 1");
+  await p.page.screenshot({path:path.join(out,"startup-lanterns-390.png")});
+  const firstInbox=p.page.waitForRequest(r=>new URL(r.url()).pathname==="/api/chats");
+  gate=null;release();await firstInbox;
+  assert.equal(await p.page.getByTestId("profile-button").count(),0,"Session proof must not reveal an empty interim inbox");
+  assert.equal(await lantern.getAttribute("aria-label"),"Dim lantern 1","The same Lanterns interaction survives the auth-to-inbox handoff");
+  inboxFail=true;inboxGate=null;releaseInbox();
+  const startupRetry=p.page.getByTestId("startup-retry");
+  await startupRetry.waitFor();
+  assert.equal(await p.page.getByTestId("startup-status").count(),1);
+  assert.equal(await p.page.getByTestId("chats-retry").count(),0,"Show retry on Lanterns, not a second reconnect page");
+  inboxFail=false;await startupRetry.click();await p.page.getByTestId("chat-row-perf-chat").waitFor();
+  assert.equal(await p.page.getByTestId("startup-status").count(),0);
+  assert.equal(apiRequests.filter(r=>r.path==="/api/chats").length,2,"Only one inbox read per attempt; the first view uses the ready response");
+  ticketGate=null;releaseTicket();
+  report.checks.push("One Lanterns screen covers held session and inbox requests, keeps its interaction, retries in place and opens inbox before realtime");
   const chatStarted=await beginAction(p);await p.page.getByTestId("chat-row-perf-chat").click();await p.page.getByTestId("chat-message-list").getByText(/Performance note 99/).waitFor();
   await p.page.waitForFunction(()=>{const list=document.querySelector('[data-testid="chat-message-list"]'),row=document.querySelector('[data-testid="message-row-perf-99"]');if(!list||!row)return false;const box=list.getBoundingClientRect(),rect=row.getBoundingClientRect();return rect.bottom>box.top&&rect.top<box.bottom&&list.scrollHeight-list.clientHeight-list.scrollTop<=80;});
   report.chat_initial=await metrics(p,"100-variable-height-message-history-ready",chatStarted);
