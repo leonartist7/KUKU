@@ -1,31 +1,8 @@
-import React, { useEffect } from "react";
-import { View, ActivityIndicator, StyleSheet } from "react-native";
-import { useRouter } from "expo-router";
-import { useAuth } from "../src/AuthContext";
-import { colors } from "../src/theme";
+import {Redirect} from "expo-router";
+import {useAuth} from "../src/AuthContext";
+import {accountDestination} from "../src/onboarding";
 
 export default function Index() {
-  const { user } = useAuth();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (user === undefined) return;
-    if (user) router.replace("/(tabs)");
-    else router.replace("/login");
-  }, [user, router]);
-
-  return (
-    <View style={styles.container} testID="splash-screen">
-      <ActivityIndicator color={colors.primary} />
-    </View>
-  );
+  const {user} = useAuth();
+  return user === undefined ? null : <Redirect href={accountDestination(user)}/>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
