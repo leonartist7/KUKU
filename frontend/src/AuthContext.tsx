@@ -3,7 +3,7 @@ import {setBrowserPushAccount} from "./browserPush";
 import React, {createContext, useContext, useEffect, useState, useCallback, useRef} from "react";
 import {Platform} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {api, getToken, setToken, acceptSession, ApiError, onSessionExpired, User, getSessionEpoch, setExpectedRestoredUser} from "./api";
+import {api, restoreSessionProfile, setToken, acceptSession, ApiError, onSessionExpired, User, getSessionEpoch, setExpectedRestoredUser} from "./api";
 import {readCachedProfile, canShowCachedShell} from "./cachedProfile";
 
 type AuthState = {
@@ -39,6 +39,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
   }, []);
   const remember = useCallback(async (next: User | null, expectedIntent = intent.current) => {
     if (intent.current !== expectedIntent) return;
+    currentUser.current = next; setUser(next);
     profileWrites.current = profileWrites.current.catch(() => {}).then(async () => {
       if (intent.current !== expectedIntent) return;
       if (next) await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(next));
@@ -46,8 +47,6 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     });
     // The profile is only a display cache. Storage failure cannot revoke proof.
     await profileWrites.current.catch(() => {});
-    if (intent.current !== expectedIntent) return;
-    currentUser.current = next; setUser(next);
   }, []);
   const forget = useCallback(async (expectedIntent: number) => {
     if (intent.current !== expectedIntent) return;
@@ -77,21 +76,20 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
           currentUser.current = saved; setUser(saved);
         }
       }
-      await AsyncStorage.removeItem("connect_token").catch(() => {});
-      if (intent.current !== refreshIntent) return;
-      // On web the first-party HttpOnly cookie can outlive the profile cache.
-      // The same-origin proxy answers locally when no such cookie is present.
-      const token = await getToken();
-      if (intent.current !== refreshIntent) return;
-      if (!token) {await forget(refreshIntent); return;}
-      const next = expectedUser ? await api.getAs<User>(expectedUser, "/auth/me") : await api.get<User>("/auth/me");
-      if (intent.current !== refreshIntent) return;
+      // Legacy cache cleanup and the new display-cache write are off the critical path.
+      if (!wasValidated) void AsyncStorage.removeItem("connect_token").catch(() => {});
+      // An already-open screen may explicitly request fresh profile metadata.
+      // At startup renewal already supplies the same server-validated profile.
+      const next = wasValidated && expectedUser
+        ? await api.getAs<User>(expectedUser, "/auth/me")
+        : await restoreSessionProfile();
+      if (intent.current !== refreshIntent || getSessionEpoch() !== sessionEpoch) return;
+      if (next === null) {await forget(refreshIntent); return;}
       if (!next || typeof next.id !== "string" || !next.id || typeof next.name !== "string") {
         throw new ApiError("KUKU couldn’t read your profile. Please try again.", 502);
       }
       if (expectedUser && next.id !== expectedUser) throw new ApiError("Your account changed. Please sign in again.", 401);
-      await remember(next, refreshIntent);
-      if (intent.current !== refreshIntent) return;
+      void remember(next, refreshIntent);
       validatedUser.current = next.id;
       setExpectedRestoredUser(null, sessionEpoch);
       markRestoring(false, refreshIntent); setError(null);

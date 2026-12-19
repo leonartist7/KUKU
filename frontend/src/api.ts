@@ -10,7 +10,8 @@ let sessionUserId: string | null = null;
 // credential and never populates sessionUserId or grants request access.
 let expectedRestoredUser: string | null = null;
 let sessionEpoch = 0;
-let refreshFlight: Promise<string | null> | null = null;
+type RenewedSession = {token: string; user: User};
+let refreshFlight: Promise<RenewedSession | null> | null = null;
 const REQUEST_TIMEOUT_MS = 95_000;
 let secureWrites: Promise<unknown> = Promise.resolve();
 export const getSessionUserId = () => sessionUserId;
@@ -66,6 +67,7 @@ export async function setToken(value: string | null) {
 }
 export async function acceptSession(data: { token: string; refresh_token?: string; user: {id:string} }) {
   sessionEpoch++;
+  refreshFlight = null;
   expectedRestoredUser = null;
   accessToken = data.token;
   sessionUserId = data.user.id;
@@ -93,41 +95,59 @@ async function parse(response: Response) {
   if (response.ok && response.status === 204) return {};
   return responsePayload(await response.json().catch(() => undefined), response.status, response.ok);
 }
-export async function refreshSession(): Promise<string | null> {
+function renewSession(): Promise<RenewedSession | null> {
   if (refreshFlight) return refreshFlight;
   const epoch = sessionEpoch;
   const expectedUser = expectedRestoredUser || sessionUserId;
   const flight = (async () => {
     const refresh_token = Platform.OS === "web" ? undefined : await SecureStore.getItemAsync(REFRESH_KEY);
-    if (Platform.OS !== "web" && !refresh_token) return null;
-    const renew = async (signal: AbortSignal) => parse(await fetch(API_BASE + "/auth/refresh", {
-      method: "POST", credentials: "include", headers: headers(), body: JSON.stringify({ refresh_token }), signal,
-    }));
+    if (sessionEpoch !== epoch || (Platform.OS !== "web" && !refresh_token)) return null;
+    const renew = async (signal: AbortSignal) => {
+      if (sessionEpoch !== epoch) return null;
+      return parse(await fetch(API_BASE + "/auth/refresh", {
+        method: "POST", credentials: "include", headers: headers(), body: JSON.stringify({ refresh_token }), signal,
+      }));
+    };
     const data = await withRequestDeadline(signal => Platform.OS === "web" && typeof navigator !== "undefined" && navigator.locks
       ? navigator.locks.request("kuku-session-refresh", {signal}, () => renew(signal)) : renew(signal));
-    if (sessionEpoch !== epoch) return accessToken;
-    // A refresh rotates credentials in the same session; it does not invalidate
-    // unrelated in-flight reads for that account.
+    if (sessionEpoch !== epoch) return null;
+    if (typeof data?.token !== "string" || !data.token.trim() ||
+        typeof data.user?.id !== "string" || !data.user.id) {
+      throw new ApiError("KUKU couldn’t read your saved session. Please try again.", 502);
+    }
+    // Rotation does not invalidate unrelated reads in the same session.
     if ((expectedUser && data.user.id !== expectedUser) ||
         (expectedRestoredUser && data.user.id !== expectedRestoredUser) ||
         (sessionUserId && data.user.id !== sessionUserId)) throw new ApiError("Your account changed. Please sign in again.", 401);
     accessToken = data.token;
     sessionUserId = data.user.id;
     if (Platform.OS !== "web" && data.refresh_token) await storeRefresh(data.refresh_token);
-    if (sessionEpoch !== epoch) return accessToken;
-    return data.token;
-  })();
+    return sessionEpoch === epoch ? {token: data.token, user: data.user} : null;
+  })().catch(async error => {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    if (sessionEpoch !== epoch) return null;
+    await setToken(null);
+    if (sessionEpoch === epoch + 1 && !sessionUserId) expiredListeners.forEach(listener => listener());
+    return null;
+  }).finally(() => {
+    if (refreshFlight === flight) refreshFlight = null;
+  });
   refreshFlight = flight;
-  try { return await flight; }
-  catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
-      if (sessionEpoch !== epoch) return accessToken;
-      await setToken(null);
-      expiredListeners.forEach((listener) => listener());
-      return null;
-    }
-    throw error;
-  } finally { if (refreshFlight === flight) refreshFlight = null; }
+  return flight;
+}
+export async function refreshSession(): Promise<string | null> {
+  const epoch = sessionEpoch;
+  const proof = await renewSession();
+  return epoch === sessionEpoch ? proof?.token ?? null : accessToken;
+}
+
+// The refresh endpoint validates the session and returns the private profile
+// used by /auth/me. Never use a profile from a superseded login or logout.
+export async function restoreSessionProfile(): Promise<User | null> {
+  const epoch = sessionEpoch;
+  const proof = await renewSession();
+  if (!proof || epoch !== sessionEpoch || proof.user.id !== sessionUserId) return null;
+  return proof.user;
 }
 export async function getToken(): Promise<string | null> {
   if (accessToken) {

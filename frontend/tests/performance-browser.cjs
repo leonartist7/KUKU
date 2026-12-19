@@ -93,16 +93,19 @@ const report={schema_version:1,checked_out_commit:execFileSync("git",["rev-parse
   report.checks.push("All five brand fonts and the used Ionicons font load under their existing names");
   report.checks.push("Fresh and repeat sign-in make just the first-party session check");
   // Open with a valid HttpOnly cookie but without any local identity storage.
+  apiRequests=[];
   const cookieOnly=await context(false,true);
   await cookieOnly.page.goto(origin+"/");await cookieOnly.page.getByTestId("chat-row-perf-chat").waitFor();
   assert.equal(await cookieOnly.page.getByTestId("auth-switch").count(),0);
+  assert.equal(apiRequests.filter(r=>r.path==="/api/auth/refresh").length,1,"Startup must only renew once");
+  assert.equal(apiRequests.filter(r=>r.path==="/api/auth/me").length,0,"Do not refetch the profile supplied by renewal");
   await cookieOnly.page.evaluate(()=>localStorage.removeItem("kuku_profile"));
   await cookieOnly.page.reload();await cookieOnly.page.getByTestId("chat-row-perf-chat").waitFor();
   await cookieOnly.ctx.clearCookies();
   await cookieOnly.page.reload();await cookieOnly.page.getByTestId("auth-switch").waitFor();
   assert.equal(await cookieOnly.page.getByTestId("chat-row-perf-chat").count(),0,"A missing session must not reveal the cached account");
   await cookieOnly.ctx.close();
-  report.checks.push("A valid HttpOnly cookie opens Chats without local profile storage, while an absent cookie goes to sign-in");
+  report.checks.push("A valid HttpOnly cookie opens Chats with one renewal and no extra profile request, even without local profile storage");
   const p=await context(true);apiRequests=[];let release;gate={promise:new Promise(r=>release=r)};
   let releaseInbox,releaseTicket;
   inboxGate=new Promise(r=>releaseInbox=r);
@@ -117,6 +120,7 @@ const report={schema_version:1,checked_out_commit:execFileSync("git",["rev-parse
   await p.page.screenshot({path:path.join(out,"startup-lanterns-390.png")});
   const firstInbox=p.page.waitForRequest(r=>new URL(r.url()).pathname==="/api/chats");
   gate=null;release();await firstInbox;
+  assert.deepEqual(apiRequests.filter(r=>r.path.startsWith("/api/auth/")&&r.path!=="/api/auth/ws-ticket").map(r=>r.path),["/api/auth/refresh"],"An inbox read follows session renewal without another profile round trip");
   assert.equal(await p.page.getByTestId("profile-button").count(),0,"Session proof must not reveal an empty interim inbox");
   assert.equal(await lantern.getAttribute("aria-label"),"Dim lantern 1","The same Lanterns interaction survives the auth-to-inbox handoff");
   inboxFail=true;inboxGate=null;releaseInbox();

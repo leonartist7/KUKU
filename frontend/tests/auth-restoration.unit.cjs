@@ -12,11 +12,11 @@ const compile = (file, jsx = false) => ts.transpileModule(fs.readFileSync(file, 
 }}).outputText;
 function cacheModule() {const exports = {}; vm.runInNewContext(compile("src/cachedProfile.ts"), {exports, Date}); return exports;}
 
-function authHarness({cached = alice, serverUser = alice, storageBlocked = false} = {}) {
+function authHarness({cached = alice, serverUser = alice, storageBlocked = false, cleanupGate, saveGate} = {}) {
   const storage = new Map(cached === null ? [] : [["kuku_profile", JSON.stringify(cached)]]);
   storage.set("connect_token", "legacy");
   const token = deferred(), calls = [], paints = [], expired = new Set();
-  let tokenFlight = token;
+  let tokenFlight = token, restoredProfile = serverUser;
   let epoch = 0, actualUser = null, expectedUser = null, contextValue, renderedTree;
   let tokenCalls = 0, mounted = true, queued = false, rendering = false, cursor = 0;
   const cells = [], pendingEffects = [], cleanups = new Map();
@@ -53,11 +53,11 @@ function authHarness({cached = alice, serverUser = alice, storageBlocked = false
   };
   const session = {
     api, ApiError,
-    getToken: async () => {
+    restoreSessionProfile: async () => {
       tokenCalls++; const started = epoch;
       const result = await tokenFlight.promise;
       if (started === epoch && result) actualUser = serverUser.id;
-      return result;
+      return result ? restoredProfile : null;
     },
     setToken: async value => {calls.push(["TOKEN", value]); if (!value) {actualUser = null; expectedUser = null; epoch++;}},
     acceptSession: async data => {calls.push(["ACCEPT", data.user.id]); actualUser = data.user.id; expectedUser = null; epoch++;},
@@ -70,8 +70,8 @@ function authHarness({cached = alice, serverUser = alice, storageBlocked = false
     "react-native-safe-area-context": {SafeAreaView: "SafeAreaView"},
     "@react-native-async-storage/async-storage": {default: {
       getItem: async key => {if (storageBlocked) throw Error("Storage unavailable");return storage.get(key) || null;},
-      setItem: async (key, value) => {if (storageBlocked) throw Error("Storage unavailable");storage.set(key, value);},
-      removeItem: async key => {if (storageBlocked) throw Error("Storage unavailable");storage.delete(key);},
+      setItem: async (key, value) => {if (storageBlocked) throw Error("Storage unavailable");if(saveGate) await saveGate;storage.set(key, value);},
+      removeItem: async key => {if (storageBlocked) throw Error("Storage unavailable");if(cleanupGate && key === "connect_token") await cleanupGate;storage.delete(key);},
     }},
     "./api": session, "./outbox": {clearOutbox: async uid => calls.push(["OUTBOX", uid])},
     "./browserPush": {setBrowserPushAccount: async uid => calls.push(["PUSH", uid])},
@@ -89,6 +89,7 @@ function authHarness({cached = alice, serverUser = alice, storageBlocked = false
   }
   render();
   return {token, api, ApiError, storage, calls, paints,
+    setRestoredProfile(value) {restoredProfile = value;},
     nextToken() {tokenFlight = deferred(); return tokenFlight;},
     get value() {return contextValue;}, get tree() {return renderedTree;}, get tokenCalls() {return tokenCalls;}, get actualUser() {return actualUser;},
     expire() {epoch++; actualUser = null; expectedUser = null; expired.forEach(listener => listener());},
@@ -200,12 +201,23 @@ test("a temporary access denial or malformed profile keeps the saved sign-in ava
   for (const status of [403, 502]) {
     const h = authHarness(); await settle();
     if (status === 403) h.token.reject(new h.ApiError("Access unavailable", 403));
-    else {h.api.getAs = async () => ({}); h.token.resolve("alice-access");}
+    else {h.setRestoredProfile({}); h.token.resolve("alice-access");}
     await settle();
     assert.equal(h.value.user.id, "alice"); assert.equal(h.value.restoring, true);
     assert.equal(h.calls.some(call => call[0] === "TOKEN"), false);
     assert.ok(h.value.connectionNotice); h.unmount();
   }
+});
+
+test("startup proceeds without a second profile request or waiting for display-cache writes", async () => {
+  const cleanup = deferred(), save = deferred();
+  const h = authHarness({cleanupGate:cleanup.promise,saveGate:save.promise}); await settle();
+  assert.equal(h.tokenCalls,1,"Legacy cleanup does not delay the renewal");
+  h.token.resolve("alice-access"); await settle();
+  assert.equal(h.value.restoring,false,"A pending cache write must not hold the app");
+  assert.equal(h.value.user.id,"alice");
+  assert.equal(h.calls.some(call => call[0].startsWith("GET")),false);
+  cleanup.resolve(); save.resolve(); await settle(); h.unmount();
 });
 
 test("cached verification/onboarding workflows wait for server proof", async () => {
@@ -255,7 +267,7 @@ test("already validated refresh remains proven while pending or offline", async 
 });
 
 test("a mismatched account response is never adopted from a cached profile", async () => {
-  const h = authHarness(); await settle(); h.api.getAs = async () => bob;
+  const h = authHarness(); await settle(); h.setRestoredProfile(bob);
   h.token.resolve("alice-access"); await settle();
   assert.equal(h.value.user, null); assert.equal(h.storage.has("kuku_profile"), false); h.unmount();
 });
