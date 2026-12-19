@@ -1,5 +1,5 @@
 # KUKU autonomous implementation ledger
-Updated: 2026-12-19T02:32:54.045Z
+Updated: 2026-12-19T02:41:53.818Z
 
 ## Authority and source
 The user authorized implementation of the master plan in phases, coordinated subagents
@@ -29,7 +29,7 @@ and recurring continuation work. This ledger is the shared checkpoint, not a com
     and remaining items require credentials, billing decisions or physical acceptance.
 
 ## Coordination
-Current controller: root, startup request efficiency. Lease ACTIVE from 2026-12-19T02:32:54.045Z until 2026-12-19T04:32:54.045Z.
+Current controller: none. Faster startup verified and live on Vercel; lease COMPLETE.
 Work was performed through connected GitHub/provider APIs and cloud CI; never assume a prior local worktree exists.
 Future scheduled passes must fetch the remote implementation branch and use their actual writable environment.
 
@@ -52,7 +52,13 @@ Initial package owners (all returned; no agent has an outstanding write):
 | 6 Android/release | TEST APK + RECOVERY REHEARSAL + REPORT-ONLY PROVIDER INVENTORY VERIFIED; PRODUCTION GATED | Physical install/push/signing, live backup/media recovery and full erasure still open |
 
 
-## Current authoritative checkpoint — Saved sign-in
+## Current authoritative checkpoint — Faster startup
+- [KUKU beta](https://kuku-git-codex-kuku-release-20261027-lionovart.vercel.app/) is live on Vercel deploy `dpl_EfVRdEMisgw3u4ybyMsNbm6WAvsG`, runtime `c030c71b3850182ae40c960fb078a03fd0b003d7`. Same alias and access settings. Live root and new bundle served; anonymous session check401/no-store. No backend/dependencies/production changes.
+- Returning startup now uses the verified profile included in session renewal. The primary path is renewal → inbox (two sequential requests instead of three). Optional display-cache writes and legacy cleanup no longer block normal startup. Explicit profile refresh, expiry and account-switch checks remain. Controlled fixtures prove reduced request count, not real-world seconds saved.
+- [PR #20](https://github.com/leonartist7/KUKU/pull/20) source `77ab53d05ec6acb1bb21c123dbca7b1f5f40008f`, exact runtime tree `bfe1bb1ca2547472563d6c84c19247c8fe074711`. [Run 50432458755](https://github.com/leonartist7/KUKU/actions/runs/50432458755) passed 221 frontend tests, TypeScript/export, browser journeys and backend suite. Browser artifact 17287385657 verifies cookie-only reopen, missing-cookie sign-in and zero startup profile reads. Local focus suites 38 passed. Android is a separate test build and not part of Vercel acceptance.
+- Existing limitations and dependency-maintenance task remain. Next startup profiling target: font/asset cost and background work on real devices. No schedules or hosting changes.
+
+## Saved sign-in historical checkpoint
 - [KUKU beta](https://kuku-git-codex-kuku-release-20261027-lionovart.vercel.app/) uses Vercel deployment `dpl_HGp56FovCAZaXdnvQb16nco6d5Ce` READY at runtime `ad414d7360178b076162be9ffbd7d4661e9aedee` with the same alias/access settings. Live root200; the cookie-free session check returned401/no-store. No backend changes or deployment.
 - A valid first-party HttpOnly session restores across launches even when the device display profile cache is missing or inaccessible. Fresh visitors get one local Vercel check with no upstream request when the cookie is absent. Genuine expired/revoked sessions still sign out; temporary response/connection errors leave the session available to retry. Existing saved-identity checks remain; no password is stored.
 - [PR #19](https://github.com/leonartist7/KUKU/pull/19) source `273e2a020e38d67b5a4abd609dbd700bb0f48965`, same tree `98c39fbedb69ed1a903906d45818788f9f0e35d1` as runtime. [Run 50408544849](https://github.com/leonartist7/KUKU/actions/runs/50408544849): frontend217, TypeScript/export, browser journeys, and backend suite passed. Real browser fixture reopened Chats with only a synthetic HttpOnly cookie and verified sign-in after cookie removal; no personal account accessed. Standalone Android workflow is separate from the web rollout. Dependency maintenance and prior external gates are unchanged.
