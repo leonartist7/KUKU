@@ -71,3 +71,33 @@ test('native uploads use the same malformed-body and status checks', async () =>
     assert.equal(m.getSessionUserId(), 'alice');
   }
 });
+
+test('startup shares a single renewal with token readers and returns its server profile', async () => {
+  const calls = [];
+  const m = harness(async (url) => {
+    calls.push(url);
+    return new Response(JSON.stringify({token:'synthetic-access',user:{id:'alice',name:'Alice',email_verified:true}}));
+  });
+  const [profile,token]=await Promise.all([m.restoreSessionProfile(),m.getToken()]);
+  assert.equal(profile.name,'Alice');
+  assert.equal(m.getSessionUserId(),'alice');
+  assert.equal(token,'synthetic-access');
+  assert.deepEqual(calls,['/api/auth/refresh']);
+});
+
+test('late startup renewal cannot hand its old profile to a newer signed-in session', async () => {
+  let deliver;
+  const m=harness(()=>new Promise(resolve=>{deliver=resolve;}));
+  const recovery=m.restoreSessionProfile();
+  await m.acceptSession({token:'new-access',user:{id:'bob'}});
+  deliver(new Response(JSON.stringify({token:'old-access',user:{id:'alice',name:'Alice'}})));
+  assert.equal(await recovery,null);
+  assert.equal(m.getSessionUserId(),'bob');
+  assert.equal(await m.getToken(),'new-access');
+});
+
+test('an incomplete renewal does not publish new session credentials', async () => {
+  const m=harness(async()=>new Response(JSON.stringify({user:{id:'alice',name:'Alice'}})));
+  await assert.rejects(m.restoreSessionProfile(), error=>error.status===502);
+  assert.equal(m.getSessionUserId(),null);
+});
